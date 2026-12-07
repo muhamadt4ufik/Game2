@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Duck Hunt — Hand Gesture Arcade</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:#0d1320;color:#fff;font-family:"Courier New",Courier,monospace;
+    display:flex;align-items:center;justify-content:center;overflow:hidden;
+    user-select:none;-webkit-user-select:none;touch-action:none;
+  }
+  #wrap{
+    position:relative;width:min(96vw,calc(92vh*800/560),1000px);aspect-ratio:800/560;
+    border:6px solid #2d3748;border-radius:14px;overflow:hidden;background:#4ec3ff;
+    box-shadow:0 0 0 3px #111827,0 20px 60px rgba(0,0,0,.7);
+  }
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair;image-rendering:auto}
+  #camBox{
+    position:absolute;right:1.4%;bottom:2%;width:17%;aspect-ratio:4/3;border:3px solid #facc15;border-radius:6px;
+    overflow:hidden;background:#000;z-index:6;display:none;
+  }
+  #cam{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+  #status{
+    position:absolute;left:50%;transform:translateX(-50%);top:9%;z-index:6;font-size:clamp(10px,1.7vw,14px);font-weight:bold;
+    padding:4px 12px;border-radius:6px;background:rgba(17,24,39,.8);border:2px solid #fff;color:#4ade80;pointer-events:none;white-space:nowrap;
+  }
+  .ui{
+    position:absolute;z-index:6;font:inherit;font-weight:bold;font-size:clamp(10px,1.6vw,13px);cursor:pointer;
+    background:#facc15;color:#111827;border:2px solid #fff;padding:6px 10px;border-radius:8px;
+  }
+  #modeBtn{left:1.4%;bottom:2.2%}
+  #muteBtn{right:1.4%;top:2%;padding:4px 8px}
+  .screen{
+    position:absolute;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    text-align:center;padding:24px;background:rgba(13,19,32,.92);
+  }
+  .screen.hidden{display:none}
+  h1{font-size:clamp(30px,6.4vw,54px);color:#facc15;text-shadow:4px 4px 0 #b45309;letter-spacing:2px;margin-bottom:12px}
+  h2{font-size:clamp(26px,5vw,40px);color:#f87171;text-shadow:3px 3px 0 #7f1d1d;margin-bottom:14px}
+  .screen p{max-width:560px;line-height:1.65;margin-bottom:18px;color:#e5e7eb;font-size:clamp(12px,2vw,15px)}
+  .screen p b{color:#facc15}
+  .btns{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+  .big{
+    font:inherit;font-weight:bold;font-size:clamp(13px,2.2vw,17px);padding:13px 24px;border:3px solid #fff;border-radius:10px;cursor:pointer;
+    background:#22c55e;color:#fff;box-shadow:0 5px 0 #166534;
+  }
+  .big:active{transform:translateY(3px);box-shadow:0 2px 0 #166534}
+  .big.alt{background:#2563eb;box-shadow:0 5px 0 #1e3a8a}
+  #result{border:3px solid #fff;border-radius:12px;padding:16px 28px;margin-bottom:18px;background:rgba(255,255,255,.06);min-width:260px}
+  #fScore{font-size:46px;color:#facc15;font-weight:bold}
+  #fRank{font-weight:bold;margin:4px 0 8px}
+  #result div.r{font-size:13px;color:#cbd5e1;line-height:1.7}
+  #newbest{display:none;color:#4ade80;font-weight:bold;margin-top:6px}
+  #hiTip{margin-top:14px;font-size:12px;color:#94a3b8}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c"></canvas>
+  <div id="camBox"><video id="cam" autoplay playsinline muted></video></div>
+  <div id="status">Mode mouse</div>
+  <button id="modeBtn" class="ui">MODE: CUBIT JARI</button>
+  <button id="muteBtn" class="ui" title="Suara (M)">🔊</button>
+
+  <div id="menu" class="screen">
+    <h1>DUCK HUNT AR</h1>
+    <p>
+      Angkat satu tangan di depan kamera, telapak menghadap kamera.<br>
+      👋 Gerakkan <b>tanganmu</b> untuk mengarahkan bidikan.<br>
+      🤏 <b>Rapatkan telunjuk dan ibu jari</b> (mencubit) untuk menembak.<br>
+      Tiap gelombang muncul <b>3 bebek dan 2 burung</b> sekaligus dengan 10 peluru. Tangkap minimal 6 dari 10 target per ronde!<br>
+      <i>Tanpa kamera: arahkan dengan mouse, klik atau Spasi untuk menembak.</i>
+    </p>
+    <div class="btns">
+      <button id="btnCam" class="big">MULAI (KAMERA TANGAN)</button>
+      <button id="btnMouse" class="big alt">MULAI (MOUSE)</button>
+    </div>
+    <div id="hiTip"></div>
+  </div>
+
+  <div id="over" class="screen hidden">
+    <h2>GAME OVER</h2>
+    <div id="result">
+      <div style="font-size:12px;color:#94a3b8;letter-spacing:2px">TOTAL SKOR</div>
+      <div id="fScore">0</div>
+      <div id="fRank">RANK C</div>
+      <div class="r">Ronde dicapai: <b id="fRound">1</b><br>Bebek tertembak: <b id="fHits">0</b><br>Akurasi: <b id="fAcc">0%</b><br>Rekor: <b id="fHi">0</b></div>
+      <div id="newbest">★ REKOR BARU!</div>
+    </div>
+    <button id="btnAgain" class="big">MAIN LAGI</button>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+const W = 800, H = 560, GY = 410;            // GY = garis rumput
+const $ = s => document.querySelector(s);
+const cv = $('#c'), ctx = cv.getContext('2d');
+const cam = $('#cam'), statusEl = $('#status');
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const rand = (a,b) => a + Math.random()*(b-a);
+const DPR = Math.min(window.devicePixelRatio||1, 2);
+cv.width = W*DPR; cv.height = H*DPR; ctx.setTransform(DPR,0,0,DPR,0,0);
+
+let hiScore = 0;
+try { hiScore = +localStorage.getItem('duckhunt_hi') || 0; } catch(e){}
+const saveHi = () => { try { localStorage.setItem('duckhunt_hi', hiScore); } catch(e){} };
+const showHi = () => $('#hiTip').textContent = hiScore ? 'Rekor tertinggi: ' + hiScore : '';
+showHi();
+
+// ---------- audio ----------
+let AC = null, muted = false;
+function initAudio(){
+  if (!AC) { try { AC = new (window.AudioContext||window.webkitAudioContext)(); } catch(e){} }
+  if (AC && AC.state === 'suspended') AC.resume();
+}
+function tone(type,f1,f2,dur,vol,delay=0){
+  if (!AC || muted) return;
+  const t = AC.currentTime + delay, o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f1,t); o.frequency.exponentialRampToValueAtTime(Math.max(20,f2),t+dur);
+  g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t+dur+.02);
+}
+function noise(dur,vol){
+  if (!AC || muted) return;
+  const n = Math.floor(AC.sampleRate*dur), buf = AC.createBuffer(1,n,AC.sampleRate), d = buf.getChannelData(0);
+  for (let i=0;i<n;i++) d[i] = (Math.random()*2-1) * (1 - i/n);
+  const s = AC.createBufferSource(), g = AC.createGain(), f = AC.createBiquadFilter();
+  f.type = 'lowpass'; f.frequency.value = 2400; g.gain.value = vol;
+  s.buffer = buf; s.connect(f); f.connect(g); g.connect(AC.destination); s.start();
+}
+const sfx = {
+  shot(){ noise(.18,.28); tone('square',200,50,.15,.06); },
+  empty(){ tone('square',900,700,.04,.04); },
+  hit(){ tone('square',700,300,.12,.06); tone('square',500,200,.15,.05,.08); },
+  quack(){ tone('sawtooth',520,380,.07,.03); tone('sawtooth',500,340,.08,.03,.1); },
+  thud(){ tone('sine',120,40,.18,.1); },
+  bark(){ tone('square',320,160,.1,.05); tone('square',320,160,.1,.05,.16); },
+  laugh(){ for (let i=0;i<7;i++) tone('square', i%2 ? 420 : 520, i%2 ? 380 : 470, .09, .045, i*.11); },
+  fan(){ [523,659,784,1047].forEach((f,i) => tone('square',f,f,.14,.05,i*.12)); },
+  over(){ [392,330,262,196].forEach((f,i) => tone('triangle',f,f*.95,.3,.07,i*.25)); }
+};
+let musicTimer = null, musicStep = 0;
+function stopMusic(){ if (musicTimer){ clearInterval(musicTimer); musicTimer = null; } }
+function playMusicStep(){
+  if (!AC || muted || ['menu','over','pause'].includes(phase)) return;
+  const melody = [659,784,880,784,659,523,587,659,784,880,988,880,784,659,587,523];
+  const note = melody[musicStep % melody.length];
+  tone('square',note,note,.13,.022);
+  if (musicStep % 4 === 0){ const bass = [131,165,196,165][Math.floor(musicStep/4)%4]; tone('triangle',bass,bass,.22,.035); }
+  musicStep++;
+}
+function startMusic(){
+  if (muted || musicTimer || ['menu','over','pause'].includes(phase)) return;
+  musicStep = 0; playMusicStep(); musicTimer = setInterval(playMusicStep, 170);
+}
+const setMuted = m => {
+  muted = m; $('#muteBtn').textContent = m ? '🔇' : '🔊';
+  if (m) stopMusic(); else startMusic();
+};
+$('#muteBtn').addEventListener('click', e => { e.stopPropagation(); setMuted(!muted); });
+
+// ---------- state ----------
+let phase = 'menu';       // menu | intro | flight | dog | summary | over | pause
+let prevPhase = 'menu';
+let score, hitsTotal, shotsTotal, round, duckIdx, hitsRound, ammo, tracker, ducks, feathers, pops, timer, flightT, noAmmoT;
+let lastWaveSize = 5, lastX = W/2;
+let flash = 0, recoil = 0, shake = 0, bannerT = 0, bannerTxt = '', bannerSub = '';
+let autoFire = false, lastShot = 0;
+let aim = { x:W/2, y:H/2 }, aimHist = [], handsAt = 0, trig = false, spaceDown = false;
+const dog = { x:W/2, y:GY+80, mode:'catch', n:0, t:0, show:false };
+const clouds = [{x:90,y:70,s:1},{x:360,y:120,s:.7},{x:620,y:60,s:.9}];
+
+function resetGame(){
+  score = 0; hitsTotal = 0; shotsTotal = 0; round = 1;
+  ducks = []; feathers = []; pops = []; dog.show = false;
+  startRound();
+}
+function need(){ return Math.min(9, 6 + Math.floor((round-1)/3)); }
+function startRound(){
+  tracker = Array(10).fill(0); duckIdx = 0; hitsRound = 0;
+  ducks = []; dog.show = false; phase = 'intro'; timer = 120;
+  banner('RONDE ' + round, 'Tembak ' + need() + ' dari 10 bebek', 110);
+}
+function banner(t, sub, dur){ bannerTxt = t; bannerSub = sub || ''; bannerT = dur; }
+
+const KINDS = [
+  { name:'mallard', body:'#9a6a3a', belly:'#d3bd92', head:'#167a46', wing:'#6b4423', pts:500 },
+  { name:'blue',    body:'#3d6fd1', belly:'#a9c1f2', head:'#20315f', wing:'#274a96', pts:1000 },
+  { name:'red',     body:'#d14646', belly:'#f6b7ac', head:'#5a1a1a', wing:'#9a2a2a', pts:1500 },
+  { name:'bird',    body:'#8b5e3c', belly:'#e8c99b', head:'#5b3925', wing:'#65452f', pts:1200, bird:true }
+];
+function startWave(){
+  const n = Math.min(5, 10 - duckIdx);
+  ducks = [];
+  for (let i=0;i<n;i++){
+    const kind = i < 3 ? KINDS[Math.floor(Math.random()*3)] : KINDS[3];
+    // Kecepatan digandakan dari setelan sebelumnya.
+    const sp = Math.min(1.6, (.35 + round*.03) * 2);
+    const dir = Math.random()<.5 ? 1 : -1;
+    ducks.push({
+      idx: duckIdx++, kind, x: rand(100,W-100), y: rand(120,GY-110), sp,
+      vx: dir*sp, vy: 0, tvx: dir*sp, tvy: rand(-.12,.12)*sp, turn: rand(70,130),
+      wt: rand(0,6), state: 'fly', st: 0, rot: 0
+    });
+  }
+  lastWaveSize = n; lastX = W/2;
+  ammo = 10; phase = 'flight'; flightT = 0; noAmmoT = 0;
+  if (!muted) sfx.quack();
+}
+// Bebek tetap terbang sampai satu menit sebelum kabur.
+const flightMax = () => 60 * 60;
+
+// ---------- menembak ----------
+function shoot(px, py){
+  if (phase !== 'flight') return;
+  if (ammo <= 0){ sfx.empty(); return; }
+  const now = performance.now(); if (now - lastShot < 140) return; lastShot = now;
+  ammo--; shotsTotal++; flash = .55; recoil = 1; shake = 3; sfx.shot();
+  let best = null, bd = 1e9;
+  ducks.forEach(d => {
+    if (d.state !== 'fly' && d.state !== 'escape') return;
+    const dist = Math.hypot(d.x-px, d.y-py);
+    if (dist < 58 && dist < bd){ bd = dist; best = d; }
+  });
+  if (best){
+    lastX = best.x; best.state = 'hit'; best.st = 0; best.vx = 0; best.vy = 0; best.hitX = best.x;
+    const pts = best.kind.pts * round; score += pts; hitsTotal++; hitsRound++; tracker[best.idx] = 1;
+    pops.push({ x:best.x, y:best.y-26, text:'+'+pts, life:1 });
+    for (let i=0;i<14;i++) feathers.push({ x:best.x, y:best.y, vx:rand(-4,4), vy:rand(-5,2), life:1, rot:rand(0,6), col: i%2 ? '#fff' : best.kind.belly });
+    sfx.hit();
+  }
+}
+function shootAtLag(){
+  // pakai bidikan ~160 ms lalu agar tidak terpengaruh gerakan jempol
+  const t = performance.now() - 160;
+  let s = aimHist.length ? aimHist[0] : aim;
+  for (const h of aimHist) if (h.t <= t) s = h;
+  shoot(s.x, s.y);
+}
+
+// ---------- input ----------
+const handActive = () => performance.now() - handsAt < 350;
+function ptr(e){ const r = cv.getBoundingClientRect(); return { x:(e.clientX-r.left)/r.width*W, y:(e.clientY-r.top)/r.height*H }; }
+cv.addEventListener('pointermove', e => { if (handActive()) return; const p = ptr(e); aim.x = p.x; aim.y = p.y; });
+cv.addEventListener('pointerdown', e => {
+  initAudio();
+  if (phase === 'pause'){ togglePause(); return; }
+  if (handActive() && e.pointerType === 'mouse') return;
+  const p = ptr(e); aim.x = p.x; aim.y = p.y; shoot(p.x, p.y);
+});
+addEventListener('keydown', e => {
+  if (e.code === 'Space'){ e.preventDefault(); if (!spaceDown){ spaceDown = true; shoot(aim.x, aim.y); } }
+  if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
+  if (e.code === 'KeyM') setMuted(!muted);
+  if (e.code === 'KeyT') toggleMode();
+});
+addEventListener('keyup', e => { if (e.code === 'Space') spaceDown = false; });
+function toggleMode(){
+  autoFire = !autoFire;
+  $('#modeBtn').textContent = autoFire ? 'MODE: AUTO-FIRE' : 'MODE: CUBIT JARI';
+  $('#modeBtn').style.background = autoFire ? '#38bdf8' : '#facc15';
+}
+$('#modeBtn').addEventListener('click', e => { e.stopPropagation(); toggleMode(); });
+function togglePause(){
+  if (phase === 'pause'){ phase = prevPhase; last = performance.now(); startMusic(); }
+  else if (['intro','flight','dog','summary'].includes(phase)){ prevPhase = phase; phase = 'pause'; stopMusic(); }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (['intro','flight','dog','summary'].includes(phase)) togglePause(); } });
+
+// ---------- kamera + MediaPipe Hands ----------
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/';
+let handsModel = null, camReady = false, camLoading = false, sending = false, lastStatus = '';
+function loadScript(src){
+  return new Promise((res,rej) => { const s = document.createElement('script'); s.src = src; s.crossOrigin = 'anonymous';
+    s.onload = res; s.onerror = () => rej(new Error('gagal memuat ' + src)); document.head.appendChild(s); });
+}
+function setStatus(t,c){ if (t === lastStatus) return; lastStatus = t; statusEl.textContent = t; statusEl.style.color = c || '#4ade80'; }
+async function startCamera(){
+  if (camReady || camLoading) return;
+  camLoading = true; setStatus('Memuat sensor tangan…', '#38bdf8');
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('kamera tidak didukung');
+    await loadScript(MP + 'hands.js');
+    const stream = await navigator.mediaDevices.getUserMedia({ video:{ width:640, height:480, facingMode:'user' }, audio:false });
+    cam.srcObject = stream; await cam.play(); $('#camBox').style.display = 'block';
+    handsModel = new Hands({ locateFile: f => MP + f });
+    handsModel.setOptions({ maxNumHands:1, modelComplexity:1, minDetectionConfidence:.6, minTrackingConfidence:.6 });
+    handsModel.onResults(onHands);
+    setStatus('Menyiapkan model…', '#38bdf8');
+    await handsModel.initialize();
+    camReady = true; camLoading = false; setStatus('Kamera aktif — angkat tanganmu', '#4ade80'); pump();
+  } catch (err) {
+    console.warn(err); camLoading = false; setStatus('Kamera gagal — pakai mouse', '#f87171');
+  }
+}
+async function pump(){
+  if (!camReady) return;
+  if (!sending && cam.readyState >= 2){ sending = true; try { await handsModel.send({ image:cam }); } catch(e){} sending = false; }
+  requestAnimationFrame(pump);
+}
+function onHands(res){
+  const L = res.multiHandLandmarks;
+  if (!L || !L.length){ if (!handActive()) setStatus('Tangan tidak terdeteksi', '#f87171'); return; }
+  const lm = L[0], now = performance.now(); handsAt = now;
+  // titik bidik = tengah telapak (pangkal telunjuk & jari tengah), stabil saat jari mencubit
+  const ax = (lm[5].x + lm[9].x)/2, ay = (lm[5].y + lm[9].y)/2;
+  const tx = clamp((1 - ax - .08) / .84, 0, 1) * W;
+  const ty = clamp((ay - .06) / .78, 0, 1) * H;
+  aim.x += (tx - aim.x) * .45; aim.y += (ty - aim.y) * .45;
+  aimHist.push({ t:now, x:aim.x, y:aim.y });
+  while (aimHist.length && now - aimHist[0].t > 600) aimHist.shift();
+
+  // pelatuk: CUBIT — ujung telunjuk (8) dirapatkan ke ujung ibu jari (4), dinormalkan ukuran telapak
+  const size = Math.hypot(lm[0].x-lm[9].x, lm[0].y-lm[9].y) || .1;
+  const r = Math.hypot(lm[4].x-lm[8].x, lm[4].y-lm[8].y) / size;
+  if (!trig && r < .32){ trig = true; if (!autoFire) shootAtLag(); }
+  else if (trig && r > .55) trig = false;
+  if (autoFire && now - lastShot > 600) shoot(aim.x, aim.y);
+  setStatus(autoFire ? 'AUTO-FIRE' : trig ? 'DOR!' : 'Cubit untuk menembak', autoFire ? '#38bdf8' : trig ? '#facc15' : '#4ade80');
+}
+
+// ---------- update ----------
+function updateDucks(f){
+  for (let i = ducks.length-1; i>=0; i--){
+    const d = ducks[i]; d.wt += .28*f; d.st += f;
+    if (d.state === 'fly'){
+      d.turn -= f;
+      if (d.turn <= 0){
+        d.turn = rand(70,140); const dir = Math.random()<.5 ? 1 : -1, el = rand(-.18,.18), a = dir>0 ? el : Math.PI-el;
+        d.tvx = Math.cos(a)*d.sp; d.tvy = Math.sin(a)*d.sp;
+      }
+      if (d.x < 50) d.tvx = Math.abs(d.sp);
+      if (d.x > W-50) d.tvx = -Math.abs(d.sp);
+      if (d.y < 90) d.tvy = Math.abs(d.sp)*.12;
+      if (d.y > GY-100) d.tvy = -Math.abs(d.sp)*.12;
+      d.vx += (d.tvx - d.vx)*.03*f; d.vy += (d.tvy - d.vy)*.03*f;
+      d.x += d.vx*f; d.y += d.vy*f;
+      if (Math.random() < .004*f) sfx.quack();
+      if (flightT > flightMax() || (ammo <= 0 && noAmmoT > 60 * 60)){ d.state = 'escape'; d.vx = (d.vx>=0?1:-1)*2; d.vy = -3; }
+    } else if (d.state === 'escape'){
+      d.vy -= .12*f; d.x += d.vx*f; d.y += d.vy*f;
+      if (d.y < -60){ ducks.splice(i,1); if (!tracker[d.idx]) tracker[d.idx] = 2; }
+    } else if (d.state === 'hit'){
+      if (d.st > 20){ d.state = 'fall'; d.vy = 1; }
+    } else if (d.state === 'fall'){
+      d.vy = Math.min(9, d.vy + .45*f); d.y += d.vy*f; d.rot += .25*f;
+      if (d.y >= GY - 8){ d.y = GY - 8; d.state = 'landed'; d.st = 0; sfx.thud(); shake = 4; }
+    } else if (d.state === 'landed'){
+      if (d.st > 4) ducks.splice(i,1);
+    }
+  }
+}
+function stepFx(f){
+  for (let i=feathers.length-1;i>=0;i--){ const p = feathers[i]; p.x+=p.vx*f; p.y+=p.vy*f; p.vy+=.12*f; p.vx*=.98; p.rot+=.2*f; p.life-=.016*f; if (p.life<=0) feathers.splice(i,1); }
+  for (let i=pops.length-1;i>=0;i--){ const p = pops[i]; p.y -= .6*f; p.life -= .016*f; if (p.life<=0) pops.splice(i,1); }
+  clouds.forEach(c => { c.x += .12*c.s*f; if (c.x > W+120) c.x = -140; });
+  if (flash > 0) flash -= .06*f;
+  if (recoil > 0) recoil -= .08*f;
+  if (shake > 0) shake = Math.max(0, shake - .5*f);
+  if (bannerT > 0) bannerT -= f;
+}
+function update(f){
+  stepFx(f);
+  if (phase === 'intro'){
+    timer -= f; if (timer <= 0) startWave();
+  } else if (phase === 'flight'){
+    flightT += f; if (ammo <= 0) noAmmoT += f;
+    updateDucks(f);
+    if (!ducks.length){
+      // hitung burung pada gelombang terakhir
+      const lastN = lastWaveSize;
+      const waveHits = tracker.slice(duckIdx - lastN, duckIdx).filter(v => v === 1).length;
+      dog.mode = waveHits > 0 ? 'catch' : 'laugh'; dog.n = waveHits; dog.t = 0; dog.show = true;
+      dog.x = clamp(lastX, 120, W-120);
+      phase = 'dog'; timer = 150;
+      if (dog.mode === 'laugh') sfx.laugh(); else sfx.bark();
+    }
+  } else if (phase === 'dog'){
+    dog.t += f; timer -= f;
+    if (timer <= 0){
+      dog.show = false;
+      if (duckIdx >= 10){ phase = 'summary'; timer = 190; finishRound(); }
+      else startWave();
+    }
+  } else if (phase === 'summary'){
+    timer -= f; dog.t += f;
+    if (timer <= 0){
+      if (hitsRound >= need()){ round++; startRound(); }
+      else endGame();
+    }
+  }
+}
+function finishRound(){
+  const ok = hitsRound >= need();
+  if (ok){
+    const bonus = hitsRound >= 10 ? 10000 : 0;
+    score += bonus + hitsRound*100;
+    banner(hitsRound >= 10 ? 'SEMPURNA! +10000' : 'RONDE SELESAI', hitsRound + ' / 10 bebek', 180); sfx.fan();
+  } else {
+    banner('TARGET GAGAL', hitsRound + ' / 10 — butuh ' + need(), 180); sfx.laugh();
+    dog.show = true; dog.mode = 'laugh'; dog.n = 0; dog.t = 0; dog.x = W/2;
+  }
+}
+
+// ---------- gambar ----------
+function drawSky(){
+  const g = ctx.createLinearGradient(0,0,0,GY); g.addColorStop(0,'#3aa7f2'); g.addColorStop(1,'#bfeeff');
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+  clouds.forEach(c => {
+    ctx.fillStyle = 'rgba(255,255,255,.92)'; const s = 40*c.s;
+    [[0,0,1],[s*.9,-s*.2,1.2],[s*1.8,0,1],[s*.9,s*.25,1.4]].forEach(([dx,dy,r]) => { ctx.beginPath(); ctx.arc(c.x+dx,c.y+dy,s*.55*r,0,6.283); ctx.fill(); });
+  });
+  // bukit
+  ctx.fillStyle = '#6dbb52'; ctx.beginPath(); ctx.moveTo(0,GY);
+  for (let x=0;x<=W;x+=20) ctx.lineTo(x, GY-60 - Math.sin(x*.012+1)*30 - Math.sin(x*.03)*8);
+  ctx.lineTo(W,GY); ctx.fill();
+  ctx.fillStyle = '#4d9f3f'; ctx.beginPath(); ctx.moveTo(0,GY);
+  for (let x=0;x<=W;x+=20) ctx.lineTo(x, GY-24 - Math.sin(x*.02+3)*14);
+  ctx.lineTo(W,GY); ctx.fill();
+  // pohon
+  ctx.fillStyle = '#6b4423'; ctx.fillRect(86,GY-120,18,120);
+  ctx.fillStyle = '#2f8a34';
+  [[95,GY-150,52],[62,GY-122,36],[128,GY-125,38],[95,GY-110,40]].forEach(([x,y,r]) => { ctx.beginPath(); ctx.arc(x,y,r,0,6.283); ctx.fill(); });
+  ctx.fillStyle = '#3ea646'; ctx.beginPath(); ctx.arc(80,GY-160,22,0,6.283); ctx.fill();
+}
+function drawGrass(){
+  ctx.fillStyle = '#2f8f2f'; ctx.beginPath(); ctx.moveTo(0,H);
+  ctx.lineTo(0,GY);
+  for (let x=0;x<=W+14;x+=14) ctx.lineTo(x, GY + Math.sin(x*.07)*3 - ((x/14|0)%2 ? 10 : 0));
+  ctx.lineTo(W,H); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#25781f'; ctx.fillRect(0,GY+38,W,H);
+  ctx.fillStyle = '#1b5e1a'; ctx.fillRect(0,H-70,W,70);
+  ctx.fillStyle = '#3aa33a';
+  for (let x=10;x<W;x+=46){ ctx.fillRect(x, GY+20+((x*7)%18), 3, 10); ctx.fillRect(x+6, GY+16+((x*5)%14), 3, 12); }
+  // semak kanan
+  ctx.fillStyle = '#2a8a31';
+  [[690,GY+4,34],[725,GY-4,42],[765,GY+6,32]].forEach(([x,y,r]) => { ctx.beginPath(); ctx.arc(x,y,r,0,6.283); ctx.fill(); });
+}
+function drawHunter(){
+  // Pemburu di sisi kiri mengarahkan senapan ke posisi bidikan.
+  const sx=112, sy=443, dx=aim.x-sx, dy=aim.y-sy, len=Math.hypot(dx,dy)||1;
+  const ux=dx/len, uy=dy/len, ex=sx+ux*88, ey=sy+uy*88;
+  ctx.save(); ctx.lineCap='round'; ctx.lineJoin='round';
+  // kaki dan badan
+  ctx.fillStyle='#263445'; ctx.beginPath(); ctx.moveTo(56,500); ctx.lineTo(65,456); ctx.lineTo(101,456); ctx.lineTo(119,500); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle='#18212d'; ctx.lineWidth=12; ctx.beginPath(); ctx.moveTo(70,489); ctx.lineTo(63,508); ctx.moveTo(99,488); ctx.lineTo(108,508); ctx.stroke();
+  // kepala, rambut, dan topi
+  ctx.fillStyle='#d69a68'; ctx.beginPath(); ctx.arc(83,426,17,0,6.283); ctx.fill();
+  ctx.fillStyle='#3d342c'; ctx.beginPath(); ctx.arc(82,420,17,Math.PI,Math.PI*2); ctx.lineTo(99,426); ctx.lineTo(67,426); ctx.closePath(); ctx.fill();
+  ctx.fillStyle='#d69a68'; ctx.beginPath(); ctx.ellipse(98,430,5,4,0,0,6.283); ctx.fill();
+  // lengan mengangkat senapan
+  ctx.strokeStyle='#263445'; ctx.lineWidth=13; ctx.beginPath(); ctx.moveTo(91,450); ctx.lineTo(sx,sy); ctx.stroke();
+  ctx.strokeStyle='#d69a68'; ctx.lineWidth=9; ctx.beginPath(); ctx.moveTo(sx,sy); ctx.lineTo(ex-8*ux,ey-8*uy); ctx.stroke();
+  // popor, badan, laras dan bidikan senapan
+  ctx.strokeStyle='#51351f'; ctx.lineWidth=9; ctx.beginPath(); ctx.moveTo(ex-27*ux,ey-27*uy); ctx.lineTo(ex+4*ux,ey+4*uy); ctx.stroke();
+  ctx.strokeStyle='#252a30'; ctx.lineWidth=5; ctx.beginPath(); ctx.moveTo(ex,ey); ctx.lineTo(ex+29*ux,ey+29*uy); ctx.stroke();
+  ctx.strokeStyle='#b6c1cc'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(ex+5*ux,ey+5*uy); ctx.lineTo(ex+29*ux,ey+29*uy); ctx.stroke();
+  ctx.strokeStyle='#111827'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(ex-4*ux,ey-4*uy,5,0,6.283); ctx.stroke();
+  ctx.restore();
+}
+function drawDuck(d, small){
+  const k = d.kind;
+  ctx.save(); ctx.translate(d.x, d.y);
+  if (small) ctx.scale(.55,.55);
+  const face = d.vx < 0 ? -1 : 1;
+  if (k.bird){
+    ctx.scale(face,1);
+    const dead = d.state === 'hit' || d.state === 'fall' || d.state === 'landed';
+    const flap = dead ? .15 : Math.sin(d.wt);
+    ctx.fillStyle = k.wing; ctx.beginPath(); ctx.moveTo(-15,0); ctx.lineTo(-31,-7); ctx.lineTo(-24,6); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = k.body; ctx.beginPath(); ctx.ellipse(0,0,19,12,0,0,6.283); ctx.fill();
+    ctx.fillStyle = k.belly; ctx.beginPath(); ctx.ellipse(3,5,13,6,0,0,6.283); ctx.fill();
+    ctx.fillStyle = k.wing; ctx.beginPath(); ctx.moveTo(-7,-3); ctx.lineTo(-15,-5-flap*18); ctx.lineTo(7,-5); ctx.lineTo(8,0); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = k.head; ctx.beginPath(); ctx.arc(15,-10,8,0,6.283); ctx.fill();
+    ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.moveTo(22,-11); ctx.lineTo(32,-8); ctx.lineTo(22,-6); ctx.closePath(); ctx.fill();
+    if (dead){ ctx.strokeStyle='#fff'; ctx.lineWidth=1.6; ctx.beginPath(); ctx.moveTo(13,-13); ctx.lineTo(18,-8); ctx.moveTo(18,-13); ctx.lineTo(13,-8); ctx.stroke(); }
+    else { ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(17,-11,2.2,0,6.283); ctx.fill(); ctx.fillStyle='#111'; ctx.beginPath(); ctx.arc(17.7,-11,1.1,0,6.283); ctx.fill(); }
+    ctx.restore(); return;
+  }
+  if (d.state === 'fall' || d.state === 'landed') ctx.rotate(d.rot || 0);
+  ctx.scale(face,1);
+  const dead = d.state === 'hit' || d.state === 'fall' || d.state === 'landed';
+  const flap = dead ? .2 : Math.sin(d.wt);
+  // ekor
+  ctx.fillStyle = k.wing; ctx.beginPath(); ctx.moveTo(-20,-3); ctx.lineTo(-36,-8); ctx.lineTo(-34,3); ctx.closePath(); ctx.fill();
+  // sayap belakang
+  ctx.fillStyle = k.wing; ctx.beginPath(); ctx.moveTo(-8,-6); ctx.lineTo(-20,-6-flap*26); ctx.lineTo(4,-8); ctx.closePath(); ctx.fill();
+  // badan
+  ctx.fillStyle = k.body; ctx.beginPath(); ctx.ellipse(0,0,25,14,0,0,6.283); ctx.fill();
+  ctx.fillStyle = k.belly; ctx.beginPath(); ctx.ellipse(2,5,20,8,0,0,6.283); ctx.fill();
+  // sayap depan
+  ctx.fillStyle = k.wing; ctx.beginPath(); ctx.moveTo(-6,-4); ctx.lineTo(-18,-5-flap*30); ctx.lineTo(8,-6-flap*10); ctx.lineTo(10,-2); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-6,-5-flap*6); ctx.lineTo(-14,-5-flap*24); ctx.stroke();
+  // leher + cincin + kepala
+  ctx.fillStyle = k.head; ctx.beginPath(); ctx.ellipse(19,-8,8,11,0,0,6.283); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.fillRect(14,-1,10,2.5);
+  ctx.fillStyle = k.head; ctx.beginPath(); ctx.arc(24,-14,9.5,0,6.283); ctx.fill();
+  // paruh
+  ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.ellipse(34,-12,7,3.4,0,0,6.283); ctx.fill();
+  // mata
+  if (dead){ ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(23,-18); ctx.lineTo(28,-13); ctx.moveTo(28,-18); ctx.lineTo(23,-13); ctx.stroke(); }
+  else { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(27,-15,2.6,0,6.283); ctx.fill(); ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(27.8,-15,1.3,0,6.283); ctx.fill(); }
+  ctx.restore();
+}
+function drawDog(){
+  if (!dog.show) return;
+  const T = dog.t;
+  const total = 150, up = clamp(T/28,0,1) - clamp((T-(total-30))/28,0,1);
+  const peek = (1 - Math.pow(1-clamp(up,0,1),3));
+  const y = GY + 70 - peek*100;
+  ctx.save(); ctx.translate(dog.x, y);
+  const laugh = dog.mode === 'laugh';
+  if (laugh) ctx.translate(Math.sin(T*.9)*3, Math.abs(Math.sin(T*.6))*-3);
+  // bebek yang dibawa
+  if (dog.mode === 'catch'){
+    for (let i=0;i<Math.max(1,dog.n);i++){
+      const ox = dog.n > 1 ? (i ? 30 : -30) : 0;
+      drawDuck({ x:ox, y:-62, vx:i?1:-1, kind:KINDS[0], state:'landed', rot:(i?.2:-.2), wt:0 }, true);
+    }
+  }
+  // badan & telinga
+  ctx.fillStyle = '#c98b4b'; ctx.beginPath(); ctx.ellipse(0,18,34,26,0,0,6.283); ctx.fill();
+  ctx.fillStyle = '#6b3f1d'; ctx.beginPath(); ctx.ellipse(-26,-8,11,22,.25,0,6.283); ctx.fill(); ctx.beginPath(); ctx.ellipse(26,-8,11,22,-.25,0,6.283); ctx.fill();
+  // kepala
+  ctx.fillStyle = '#d9a066'; ctx.beginPath(); ctx.arc(0,-8,26,0,6.283); ctx.fill();
+  ctx.fillStyle = '#f2d2a2'; ctx.beginPath(); ctx.ellipse(0,2,17,12,0,0,6.283); ctx.fill();
+  ctx.fillStyle = '#111'; ctx.beginPath(); ctx.ellipse(0,-4,6,4,0,0,6.283); ctx.fill();
+  // mata
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(-11,-16,5.5,0,6.283); ctx.arc(11,-16,5.5,0,6.283); ctx.fill();
+  ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(-10,-15,2.4,0,6.283); ctx.arc(12,-15,2.4,0,6.283); ctx.fill();
+  // mulut
+  if (laugh){
+    const o = 4 + Math.abs(Math.sin(T*.7))*8;
+    ctx.fillStyle = '#5a1620'; ctx.beginPath(); ctx.ellipse(0,9,11,o,0,0,6.283); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillRect(-7,5,14,3);
+  } else { ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0,6,8,.15,Math.PI-.15); ctx.stroke(); }
+  ctx.restore();
+}
+function drawHUD(){
+  // pita bawah
+  ctx.fillStyle = 'rgba(8,14,10,.78)'; ctx.fillRect(0,H-58,W,58);
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0,H-58); ctx.lineTo(W,H-58); ctx.stroke();
+  ctx.textBaseline = 'middle';
+  // peluru
+  ctx.font = 'bold 12px "Courier New",monospace'; ctx.fillStyle = '#9ca3af'; ctx.textAlign = 'left';
+  ctx.fillText('PELURU', 12, H-42);
+  for (let i=0;i<10;i++){
+    const on = i < ammo;
+    ctx.fillStyle = on ? '#facc15' : '#3b4252';
+    ctx.beginPath(); ctx.roundRect(95+i*16, H-34, 10, 22, [5,5,2,2]); ctx.fill();
+    if (on){ ctx.fillStyle = '#b45309'; ctx.fillRect(95+i*16, H-16, 10, 4); }
+  }
+  // pelacak 10 bebek
+  ctx.fillStyle = '#9ca3af'; ctx.fillText('TARGET', 280, H-42);
+  for (let i=0;i<10;i++){
+    const v = tracker ? tracker[i] : 0;
+    ctx.fillStyle = v===1 ? '#ef4444' : v===2 ? '#6b7280' : '#fff';
+    ctx.beginPath(); ctx.ellipse(286+i*20, H-22, 7, 5, 0, 0, 6.283); ctx.fill();
+    ctx.beginPath(); ctx.arc(292+i*20, H-27, 3.5, 0, 6.283); ctx.fill();
+  }
+  ctx.fillStyle = '#9ca3af'; ctx.font = '11px "Courier New",monospace';
+  ctx.fillText('TARGET ' + need() + '/10', 286, H-8);
+  // atas: skor, ronde
+  ctx.textBaseline = 'alphabetic';
+  panel(12, 12, 190, 34); ctx.fillStyle = '#fff'; ctx.font = 'bold 18px "Courier New",monospace'; ctx.textAlign = 'left';
+  ctx.fillText('SKOR ' + String(score).padStart(6,'0'), 22, 35);
+  panel(W/2-60, 12, 120, 34); ctx.fillStyle = '#facc15'; ctx.textAlign = 'center'; ctx.fillText('RONDE ' + round, W/2, 35);
+  ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.font = '11px "Courier New",monospace'; ctx.textAlign = 'left';
+}
+function panel(x,y,w,h){
+  ctx.fillStyle = 'rgba(17,24,39,.82)'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(x,y,w,h,8); ctx.fill(); ctx.stroke();
+}
+function drawCrosshair(){
+  const x = aim.x, y = aim.y, r = 22 + Math.max(0,recoil)*10;
+  const col = phase === 'flight' ? (ammo > 0 ? '#ff3b3b' : '#9ca3af') : '#ffffff';
+  ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.arc(x,y,r,0,6.283); ctx.stroke();
+  ctx.strokeStyle = col; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(x,y,r,0,6.283); ctx.stroke();
+  [[-1,0],[1,0],[0,-1],[0,1]].forEach(([dx,dy]) => {
+    ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x+dx*(r-6),y+dy*(r-6)); ctx.lineTo(x+dx*(r+10),y+dy*(r+10)); ctx.stroke();
+    ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x+dx*(r-6),y+dy*(r-6)); ctx.lineTo(x+dx*(r+10),y+dy*(r+10)); ctx.stroke();
+  });
+  ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x,y,2.5,0,6.283); ctx.fill();
+}
+function drawBanner(){
+  if (bannerT <= 0) return;
+  ctx.save(); ctx.textAlign = 'center'; ctx.globalAlpha = clamp(bannerT/25,0,1);
+  ctx.font = 'bold 54px "Courier New",monospace'; ctx.lineWidth = 8; ctx.strokeStyle = '#7c2d12'; ctx.strokeText(bannerTxt, W/2, H*.36);
+  ctx.fillStyle = '#facc15'; ctx.fillText(bannerTxt, W/2, H*.36);
+  if (bannerSub){ ctx.font = 'bold 20px "Courier New",monospace'; ctx.lineWidth = 5; ctx.strokeStyle = '#111827'; ctx.strokeText(bannerSub, W/2, H*.36+34); ctx.fillStyle = '#fff'; ctx.fillText(bannerSub, W/2, H*.36+34); }
+  ctx.restore();
+}
+function draw(){
+  ctx.save();
+  if (shake > 0) ctx.translate(rand(-shake,shake), rand(-shake,shake));
+  drawSky();
+  if (ducks) ducks.forEach(d => drawDuck(d));
+  drawDog();
+  drawGrass();
+  if (phase !== 'menu' && phase !== 'over') drawHunter();
+  feathers.forEach(p => {
+    ctx.save(); ctx.globalAlpha = clamp(p.life,0,1); ctx.translate(p.x,p.y); ctx.rotate(p.rot); ctx.fillStyle = p.col;
+    ctx.beginPath(); ctx.ellipse(0,0,6,2.4,0,0,6.283); ctx.fill(); ctx.restore();
+  });
+  pops.forEach(p => { ctx.globalAlpha = clamp(p.life,0,1); ctx.fillStyle = '#fff'; ctx.strokeStyle = '#111'; ctx.lineWidth = 4; ctx.font = 'bold 22px "Courier New",monospace'; ctx.textAlign = 'center'; ctx.strokeText(p.text,p.x,p.y); ctx.fillText(p.text,p.x,p.y); });
+  ctx.globalAlpha = 1;
+  ctx.restore();
+  if (flash > 0){ ctx.fillStyle = 'rgba(255,255,255,' + clamp(flash,0,1) + ')'; ctx.fillRect(0,0,W,H); }
+  drawHUD(); drawBanner();
+  if (phase !== 'menu' && phase !== 'over') drawCrosshair();
+  if (phase === 'pause'){
+    ctx.fillStyle = 'rgba(8,12,24,.72)'; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle = '#facc15'; ctx.textAlign = 'center'; ctx.font = 'bold 54px "Courier New",monospace'; ctx.fillText('JEDA', W/2, H/2);
+    ctx.fillStyle = '#cbd5e1'; ctx.font = '16px "Courier New",monospace'; ctx.fillText('Tekan P atau klik untuk melanjutkan', W/2, H/2+34);
+  }
+}
+
+// ---------- alur ----------
+let last = performance.now();
+function loop(now){
+  const f = Math.min(3, (now-last)/16.667); last = now;
+  if (['intro','flight','dog','summary'].includes(phase)) update(f);
+  else stepFx(f);
+  draw();
+  requestAnimationFrame(loop);
+}
+function endGame(){
+  phase = 'over'; stopMusic(); sfx.over();
+  const isNew = score > hiScore; if (isNew){ hiScore = score; saveHi(); }
+  let rank = 'RANK C — PEMBURU PEMULA', col = '#94a3b8';
+  if (score >= 60000){ rank = 'RANK S — RAJA PEMBURU!'; col = '#facc15'; }
+  else if (score >= 25000){ rank = 'RANK A — PENEMBAK JITU'; col = '#4ade80'; }
+  else if (score >= 8000){ rank = 'RANK B — PEMBURU HANDAL'; col = '#38bdf8'; }
+  $('#fScore').textContent = score; $('#fRank').textContent = rank; $('#fRank').style.color = col;
+  $('#fRound').textContent = round; $('#fHits').textContent = hitsTotal;
+  $('#fAcc').textContent = (shotsTotal ? Math.round(hitsTotal/shotsTotal*100) : 0) + '%'; $('#fHi').textContent = hiScore;
+  $('#newbest').style.display = isNew && score > 0 ? 'block' : 'none'; showHi();
+  setTimeout(() => $('#over').classList.remove('hidden'), 500);
+}
+function begin(){
+  initAudio(); resetGame(); startMusic();
+  $('#menu').classList.add('hidden'); $('#over').classList.add('hidden'); last = performance.now();
+}
+$('#btnCam').addEventListener('click', () => { begin(); startCamera(); });
+$('#btnMouse').addEventListener('click', () => { begin(); setStatus('Mode mouse — klik / Spasi untuk menembak', '#4ade80'); });
+$('#btnAgain').addEventListener('click', begin);
+
+resetGame(); phase = 'menu';
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
